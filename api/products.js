@@ -13,6 +13,8 @@ import {
   deleteDoc,
 } from "firebase/firestore";
 
+import { revalidateStorefrontProducts } from "@/api/revalidate";
+
 const COLLECTION_NAME = "products";
 const productsCollection = () => collection(db, COLLECTION_NAME);
 
@@ -88,6 +90,10 @@ export async function addProduct(productData) {
     createdAt: serverTimestamp(),
   };
   await setDoc(docRef, payload);
+  await revalidateStorefrontProducts({
+    productId: docRef.id,
+    productName: productData?.name,
+  });
   return payload;
 }
 
@@ -100,13 +106,21 @@ export async function updateProduct(productId, productData) {
     ...productData,
     updatedAt: serverTimestamp(),
   });
+  await revalidateStorefrontProducts({
+    productId,
+    productName: productData?.name,
+  });
 }
 
 /**
  * Delete a product by ID.
  */
-export async function deleteProduct(productId) {
+export async function deleteProduct(productId, productName) {
   await deleteDoc(doc(db, COLLECTION_NAME, productId));
+  await revalidateStorefrontProducts({
+    productId,
+    productName,
+  });
 }
 
 /**
@@ -136,5 +150,9 @@ export async function duplicateProduct(product) {
     id: docRef.id,
   };
   await setDoc(docRef, payload);
+  await revalidateStorefrontProducts({
+    productId: docRef.id,
+    productName: payload.name,
+  });
   return payload;
 }

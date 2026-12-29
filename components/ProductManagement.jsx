@@ -64,7 +64,7 @@ export default function ProductManagement() {
 
     if (confirmDelete) {
       try {
-        await deleteProduct(productId);
+        await deleteProduct(productId, productName);
         // No need to manually update state as onSnapshot will handle it
       } catch (error) {
         console.error("Error deleting product:", error);
