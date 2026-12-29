@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { db } from "../config/firebase";
-import { collection, query, orderBy, onSnapshot } from "firebase/firestore";
+import { useEffect } from "react";
+import { subscribeToNewOrders } from "@/api/orders";
+import { subscribeToNewInquiries } from "@/api/inquiries";
 
 /**
  * NotificationManager
@@ -14,9 +14,6 @@ import { collection, query, orderBy, onSnapshot } from "firebase/firestore";
  * 4. Plays a subtle audio chime for immediate admin attention
  */
 export default function NotificationManager() {
-  // Track whether the initial Firestore snapshot has loaded (to avoid notifying on existing data)
-  const ordersInitialLoad = useRef(true);
-  const contactsInitialLoad = useRef(true);
 
   /**
    * Request browser notification permission on first mount.
@@ -79,29 +76,15 @@ export default function NotificationManager() {
    * Uses docChanges() to detect only newly added documents after initial load.
    */
   useEffect(() => {
-    const q = query(collection(db, "orders"), orderBy("createdAt", "desc"));
+    const unsubscribe = subscribeToNewOrders((order) => {
+      const customerName = order.customerDetails?.fullName || "Unknown";
+      const amount = order.totalAmountPKR?.toLocaleString() || "0";
+      const currency = order.currencyUsed || "PKR";
 
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      // Skip the initial load — we don't want to notify for existing orders
-      if (ordersInitialLoad.current) {
-        ordersInitialLoad.current = false;
-        return;
-      }
-
-      // Check for newly added documents only
-      snapshot.docChanges().forEach((change) => {
-        if (change.type === "added") {
-          const order = change.doc.data();
-          const customerName = order.customerDetails?.fullName || "Unknown";
-          const amount = order.totalAmountPKR?.toLocaleString() || "0";
-          const currency = order.currencyUsed || "PKR";
-
-          sendNotification(
-            "🛒 New Order Received!",
-            `${customerName} placed an order for PKR ${amount} (${currency})`
-          );
-        }
-      });
+      sendNotification(
+        "🛒 New Order Received!",
+        `${customerName} placed an order for PKR ${amount} (${currency})`,
+      );
     });
 
     return () => unsubscribe();
@@ -109,31 +92,13 @@ export default function NotificationManager() {
 
   /**
    * Listen to Firestore 'contacts' collection for new incoming inquiries.
-   * Uses docChanges() to detect only newly added documents after initial load.
    */
   useEffect(() => {
-    const q = query(collection(db, "contacts"), orderBy("createdAt", "desc"));
+    const unsubscribe = subscribeToNewInquiries((inquiry) => {
+      const name = inquiry.name || "Someone";
+      const subject = inquiry.subject || "No Subject";
 
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      // Skip the initial load — we don't want to notify for existing inquiries
-      if (contactsInitialLoad.current) {
-        contactsInitialLoad.current = false;
-        return;
-      }
-
-      // Check for newly added documents only
-      snapshot.docChanges().forEach((change) => {
-        if (change.type === "added") {
-          const inquiry = change.doc.data();
-          const name = inquiry.name || "Someone";
-          const subject = inquiry.subject || "No Subject";
-
-          sendNotification(
-            "📩 New Customer Inquiry!",
-            `${name}: "${subject}"`
-          );
-        }
-      });
+      sendNotification("📩 New Customer Inquiry!", `${name}: "${subject}"`);
     });
 
     return () => unsubscribe();

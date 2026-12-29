@@ -1,7 +1,7 @@
 import { LayoutDashboard, Package, Mail, X, FileText, ShoppingBag, LogOut } from "lucide-react";
 import { useState, useEffect } from "react";
-import { db } from "../config/firebase";
-import { collection, query, where, onSnapshot } from "firebase/firestore";
+import { subscribeToPendingOrdersCount } from "@/api/orders";
+import { subscribeToUnseenInquiriesCount } from "@/api/inquiries";
 import Image from "next/image";
 import { useAuth } from "../context/AuthContext";
 import { useRouter } from "next/navigation";
@@ -18,21 +18,12 @@ export default function Sidebar({
   const router = useRouter();
 
   useEffect(() => {
-    // ... items from original 17-39 ...
-    const ordersQuery = query(
-      collection(db, "orders"),
-      where("status", "==", "Pending")
-    );
-    const unsubscribeOrders = onSnapshot(ordersQuery, (snapshot) => {
-      setPendingOrders(snapshot.size);
+    const unsubscribeOrders = subscribeToPendingOrdersCount((count) => {
+      setPendingOrders(count);
     });
 
-    const inquiriesQuery = query(
-      collection(db, "contacts")
-    );
-    const unsubscribeInquiries = onSnapshot(inquiriesQuery, (snapshot) => {
-      const unseenCount = snapshot.docs.filter((doc) => doc.data().isSeen !== true).length;
-      setUnseenInquiries(unseenCount);
+    const unsubscribeInquiries = subscribeToUnseenInquiriesCount((count) => {
+      setUnseenInquiries(count);
     });
 
     return () => {

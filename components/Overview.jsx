@@ -1,15 +1,12 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { db } from "../config/firebase";
+import { subscribeToProductsCount } from "@/api/products";
 import {
-  collection,
-  query,
-  onSnapshot,
-  orderBy,
-  limit,
-  where,
-} from "firebase/firestore";
+  subscribeToOrders,
+  subscribeToPendingOrdersCount,
+} from "@/api/orders";
+import { subscribeToUnseenInquiriesCount } from "@/api/inquiries";
 import {
   TrendingUp,
   Package,
@@ -43,42 +40,24 @@ export default function Overview({ onNavigate }) {
 
   useEffect(() => {
     // 1. Fetch Total Products
-    const unsubscribeProducts = onSnapshot(
-      collection(db, "products"),
-      (snapshot) => {
-        setStats((prev) => ({ ...prev, totalProducts: snapshot.size }));
-      },
-    );
+    const unsubscribeProducts = subscribeToProductsCount((totalProducts) => {
+      setStats((prev) => ({ ...prev, totalProducts }));
+    });
 
     // 2. Fetch Pending Orders Count
-    const qPending = query(
-      collection(db, "orders"),
-      where("status", "==", "Pending"),
-    );
-    const unsubscribePending = onSnapshot(qPending, (snapshot) => {
-      setStats((prev) => ({ ...prev, pendingOrders: snapshot.size }));
+    const unsubscribePending = subscribeToPendingOrdersCount((pendingOrders) => {
+      setStats((prev) => ({ ...prev, pendingOrders }));
     });
 
     // 3. Fetch Unseen Inquiries Count
-    const qUnseen = query(
-      collection(db, "contacts"),
+    const unsubscribeUnseen = subscribeToUnseenInquiriesCount(
+      (unseenInquiries) => {
+        setStats((prev) => ({ ...prev, unseenInquiries }));
+      },
     );
-    const unsubscribeUnseen = onSnapshot(qUnseen, (snapshot) => {
-      const unseenCount = snapshot.docs.filter((doc) => doc.data().isSeen !== true).length;
-      setStats((prev) => ({ ...prev, unseenInquiries: unseenCount }));
-    });
 
     // 4. Fetch All Orders for Total Sales and Chart
-    const qOrders = query(
-      collection(db, "orders"),
-      orderBy("createdAt", "desc"),
-    );
-    const unsubscribeOrders = onSnapshot(qOrders, (snapshot) => {
-      const orders = snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-      }));
-
+    const unsubscribeOrders = subscribeToOrders((orders) => {
       // Calculate Total Sales (PKR)
       const totalSales = orders.reduce(
         (sum, order) => sum + (order.totalAmountPKR || 0),

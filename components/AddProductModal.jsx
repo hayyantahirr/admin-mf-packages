@@ -7,14 +7,8 @@ import {
   Trash2,
   Plus,
 } from "lucide-react";
-import { db } from "../config/firebase";
-import {
-  collection,
-  serverTimestamp,
-  doc,
-  setDoc,
-  updateDoc,
-} from "firebase/firestore";
+import { addProduct, updateProduct } from "@/api/products";
+import { uploadImageToCloudinary } from "@/api/cloudinary";
 
 export default function AddProductModal({ isOpen, onClose, product = null }) {
   const isEditMode = !!product;
@@ -281,38 +275,6 @@ export default function AddProductModal({ isOpen, onClose, product = null }) {
     setMaterialRows(updatedRows);
   };
 
-  const uploadToCloudinary = async (file) => {
-    if (!file) return null;
-
-    const preset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
-    const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
-
-    if (!preset || !cloudName) {
-      console.error("Cloudinary environment variables are missing");
-      return null;
-    }
-
-    const data = new FormData();
-    data.append("file", file);
-    data.append("upload_preset", preset);
-    data.append("cloud_name", cloudName);
-
-    try {
-      const resp = await fetch(
-        `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`,
-        {
-          method: "POST",
-          body: data,
-        },
-      );
-      const json = await resp.json();
-      return json.secure_url;
-    } catch (err) {
-      console.error("Cloudinary upload error:", err);
-      return null;
-    }
-  };
-
   const handleToggleCapacity = () => {
     setFormData((prev) => ({ ...prev, showCapacity: !prev.showCapacity }));
   };
@@ -391,13 +353,13 @@ export default function AddProductModal({ isOpen, onClose, product = null }) {
       // 1. Handle Main Image URL
       let mainImageUrl = previews.main;
       if (mainImage) {
-        mainImageUrl = await uploadToCloudinary(mainImage);
+        mainImageUrl = await uploadImageToCloudinary(mainImage);
       }
 
       // 1.5 Handle General Image URL
       let genImageUrl = previews.gen;
       if (genImage) {
-        genImageUrl = await uploadToCloudinary(genImage);
+        genImageUrl = await uploadImageToCloudinary(genImage);
       }
 
       // 2. Handle Extra Images
@@ -405,7 +367,7 @@ export default function AddProductModal({ isOpen, onClose, product = null }) {
         extraImagesState.map(async (item) => {
           if (item.file) {
             // It's a new file, upload it
-            return await uploadToCloudinary(item.file);
+            return await uploadImageToCloudinary(item.file);
           }
           // It's an existing URL, keep it
           return item.url;
@@ -483,19 +445,10 @@ export default function AddProductModal({ isOpen, onClose, product = null }) {
       };
 
       if (isEditMode) {
-        const productRef = doc(db, "products", product.id);
-        await updateDoc(productRef, {
-          ...productData,
-          updatedAt: serverTimestamp(),
-        });
+        await updateProduct(product.id, productData);
         alert("Product updated successfully!");
       } else {
-        const docRef = doc(collection(db, "products"));
-        await setDoc(docRef, {
-          ...productData,
-          id: docRef.id,
-          createdAt: serverTimestamp(),
-        });
+        await addProduct(productData);
         alert("Product added successfully!");
       }
 

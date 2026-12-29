@@ -15,15 +15,7 @@ import {
   Tag,
 } from "lucide-react";
 import { useState, useEffect } from "react";
-import { db } from "../config/firebase";
-import {
-  collection,
-  query,
-  onSnapshot,
-  orderBy,
-  doc,
-  deleteDoc,
-} from "firebase/firestore";
+import { subscribeToBlogs, deleteBlog } from "@/api/blogs";
 import AddBlogModal from "./AddBlogModal";
 
 const ICON_MAP = {
@@ -42,15 +34,8 @@ export default function Blogs() {
   const [editingPost, setEditingPost] = useState(null);
 
   useEffect(() => {
-    const q = query(collection(db, "blogs"), orderBy("createdAt", "desc"));
-
-    const unsubscribe = onSnapshot(
-      q,
-      (snapshot) => {
-        const posts = snapshot.docs.map((doc) => ({
-          ...doc.data(),
-          id: doc.id,
-        }));
+    const unsubscribe = subscribeToBlogs(
+      (posts) => {
         setBlogPosts(posts);
         setLoading(false);
       },
@@ -71,7 +56,7 @@ export default function Blogs() {
   const handleDelete = async (id, title) => {
     if (window.confirm(`Are you sure you want to delete "${title}"?`)) {
       try {
-        await deleteDoc(doc(db, "blogs", id));
+        await deleteBlog(id);
         alert("Post deleted successfully!");
       } catch (err) {
         console.error("Error deleting post:", err);

@@ -2,13 +2,11 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import {
-  signInWithEmailAndPassword,
-  signOut,
-  onAuthStateChanged,
-  setPersistence,
-  browserLocalPersistence,
-} from "firebase/auth";
-import { auth } from "../config/firebase";
+  initializeAuthPersistence,
+  subscribeToAuthState,
+  loginWithEmail,
+  logoutUser,
+} from "@/api/auth";
 
 const AuthContext = createContext();
 
@@ -23,7 +21,7 @@ export const AuthProvider = ({ children }) => {
     // browser is closed or refreshed.
     const initializeAuth = async () => {
       try {
-        await setPersistence(auth, browserLocalPersistence);
+        await initializeAuthPersistence();
       } catch (error) {
         console.error("Auth persistence error:", error);
       }
@@ -31,7 +29,7 @@ export const AuthProvider = ({ children }) => {
 
     initializeAuth();
 
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
+    const unsubscribe = subscribeToAuthState((user) => {
       if (user) {
         // Sync minimal user info to local state
         setUser({
@@ -49,12 +47,12 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const login = async (email, password) => {
-    return signInWithEmailAndPassword(auth, email, password);
+    return loginWithEmail(email, password);
   };
 
   const logout = async () => {
     try {
-      await signOut(auth);
+      await logoutUser();
       // Clear any additional local storage items if needed
       // localStorage.removeItem('custom-user-data');
     } catch (error) {

@@ -1,16 +1,11 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { db } from "../config/firebase";
 import {
-  collection,
-  query,
-  onSnapshot,
-  orderBy,
-  doc,
-  updateDoc,
-  deleteDoc,
-} from "firebase/firestore";
+  subscribeToOrders,
+  updateOrderStatus,
+  deleteOrder,
+} from "@/api/orders";
 import {
   ShoppingBag,
   User,
@@ -30,12 +25,7 @@ export default function OrdersDashboard() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const q = query(collection(db, "orders"), orderBy("createdAt", "desc"));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const orderList = snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-      }));
+    const unsubscribe = subscribeToOrders((orderList) => {
       setOrders(orderList);
       setLoading(false);
     });
@@ -56,8 +46,7 @@ export default function OrdersDashboard() {
 
   const handleAccept = async (orderId) => {
     try {
-      const orderRef = doc(db, "orders", orderId);
-      await updateDoc(orderRef, { status: "accepted" });
+      await updateOrderStatus(orderId, "accepted");
     } catch (error) {
       console.error("Error accepting order:", error);
       alert("Failed to accept order.");
@@ -67,7 +56,7 @@ export default function OrdersDashboard() {
   const handleReject = async (orderId) => {
     if (window.confirm("Are you sure you want to reject and PERMANENTLY delete this order?")) {
       try {
-        await deleteDoc(doc(db, "orders", orderId));
+        await deleteOrder(orderId);
       } catch (error) {
         console.error("Error rejecting order:", error);
         alert("Failed to reject order.");

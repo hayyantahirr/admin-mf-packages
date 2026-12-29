@@ -2,17 +2,11 @@ import { Edit2, Trash2, Plus, Package, Search, Copy } from "lucide-react";
 import { useState, useEffect } from "react";
 import AddProductModal from "./AddProductModal";
 import ProductDetailsModal from "./ProductDetailsModal";
-import { db } from "../config/firebase";
 import {
-  collection,
-  query,
-  onSnapshot,
-  orderBy,
-  doc,
-  deleteDoc,
-  addDoc,
-  serverTimestamp,
-} from "firebase/firestore";
+  subscribeToProducts,
+  deleteProduct,
+  duplicateProduct,
+} from "@/api/products";
 
 export default function ProductManagement() {
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -25,12 +19,7 @@ export default function ProductManagement() {
   const itemsPerPage = 10;
 
   useEffect(() => {
-    const q = query(collection(db, "products"), orderBy("name", "asc"));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const productList = snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-      }));
+    const unsubscribe = subscribeToProducts((productList) => {
       setProducts(productList);
       setLoading(false);
     });
@@ -75,7 +64,7 @@ export default function ProductManagement() {
 
     if (confirmDelete) {
       try {
-        await deleteDoc(doc(db, "products", productId));
+        await deleteProduct(productId);
         // No need to manually update state as onSnapshot will handle it
       } catch (error) {
         console.error("Error deleting product:", error);
@@ -87,37 +76,8 @@ export default function ProductManagement() {
   const handleDuplicate = async (e, product) => {
     e.stopPropagation();
 
-    // Create a new product object by spreading the original.
-    // Using object spreading for the top-level ensures we clone primitives,
-    // but nested maps like technicalSpecs, capacitySpecs, and materialStructure
-    // must be explicitly spread to perform a shallow copy of their contents,
-    // avoiding shared references that could lead to side effects during editing.
-    const duplicateData = {
-      ...product,
-      name: `${product.name} (Copy)`,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-      // Deep-copy nested objects to ensure the new product is independent
-      technicalSpecs: product.technicalSpecs ? { ...product.technicalSpecs } : {},
-      capacitySpecs: product.capacitySpecs ? { ...product.capacitySpecs } : {},
-      materialStructure: product.materialStructure
-        ? { ...product.materialStructure }
-        : {},
-      tieredPrices: product.tieredPrices ? { ...product.tieredPrices } : null,
-      extraImages: product.extraImages ? [...product.extraImages] : [],
-    };
-
-    // Remove the Firestore ID from the data object so a new one is generated
-    delete duplicateData.id;
-
     try {
-      const docRef = await addDoc(collection(db, "products"), duplicateData);
-
-      // Construct a full product object for the modal to use immediately
-      const newProduct = {
-        id: docRef.id,
-        ...duplicateData,
-      };
+      const newProduct = await duplicateProduct(product);
 
       // Automatically open the Edit Modal for the newly created "Copy"
       setSelectedProduct(newProduct);

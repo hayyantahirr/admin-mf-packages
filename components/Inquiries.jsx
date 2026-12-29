@@ -11,16 +11,11 @@ import {
   Check,
 } from "lucide-react";
 import { useState, useEffect } from "react";
-import { db } from "../config/firebase";
 import {
-  collection,
-  query,
-  onSnapshot,
-  orderBy,
-  doc,
-  deleteDoc,
-  updateDoc,
-} from "firebase/firestore";
+  subscribeToInquiries,
+  updateInquirySeenStatus,
+  deleteInquiry,
+} from "@/api/inquiries";
 
 export default function Inquiries() {
   const [inquiries, setInquiries] = useState([]);
@@ -29,27 +24,12 @@ export default function Inquiries() {
   const [searchTerm, setSearchTerm] = useState("");
 
   useEffect(() => {
-    // We'll try "contacts" first since the user manually changed it,
-    // but we'll add diagnostic logging.
-    const q = query(collection(db, "contacts"), orderBy("createdAt", "desc"));
-
-    const unsubscribe = onSnapshot(
-      q,
-      (snapshot) => {
-        if (snapshot.empty) {
+    const unsubscribe = subscribeToInquiries(
+      (inquiryList) => {
+        if (inquiryList.length === 0) {
           console.log("No documents found in 'contacts' collection.");
-          // If "contacts" is empty, maybe try "contact"?
-          // For now, just let it be empty and report it.
         }
 
-        const inquiryList = snapshot.docs.map((doc) => {
-          const data = doc.data();
-          console.log("Inquiry Data:", data); // For debugging field names
-          return {
-            id: doc.id,
-            ...data,
-          };
-        });
         setInquiries(inquiryList);
         setLoading(false);
         setError(null);
@@ -72,7 +52,7 @@ export default function Inquiries() {
 
     if (confirmDelete) {
       try {
-        await deleteDoc(doc(db, "contacts", inquiryId));
+        await deleteInquiry(inquiryId);
       } catch (err) {
         console.error("Error deleting inquiry:", err);
         alert("Failed to delete inquiry. Please try again.");
@@ -82,9 +62,7 @@ export default function Inquiries() {
 
   const handleStatusChange = async (inquiryId, status) => {
     try {
-      await updateDoc(doc(db, "contacts", inquiryId), {
-        isSeen: status === "seen",
-      });
+      await updateInquirySeenStatus(inquiryId, status === "seen");
     } catch (err) {
       console.error("Error updating inquiry status:", err);
     }

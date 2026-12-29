@@ -12,14 +12,8 @@ import {
   Star,
   Info,
 } from "lucide-react";
-import { db } from "../config/firebase";
-import {
-  collection,
-  doc,
-  setDoc,
-  updateDoc,
-  serverTimestamp,
-} from "firebase/firestore";
+import { addBlog, updateBlog } from "@/api/blogs";
+import { uploadImageToCloudinary } from "@/api/cloudinary";
 
 const ICON_OPTIONS = [
   { name: "Leaf", icon: Leaf },
@@ -116,38 +110,6 @@ export default function AddBlogModal({ isOpen, onClose, post = null }) {
     }
   };
 
-  const uploadToCloudinary = async (file) => {
-    if (!file) return null;
-
-    const preset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
-    const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
-
-    if (!preset || !cloudName) {
-      console.error("Cloudinary environment variables are missing");
-      return null;
-    }
-
-    const data = new FormData();
-    data.append("file", file);
-    data.append("upload_preset", preset);
-    data.append("cloud_name", cloudName);
-
-    try {
-      const resp = await fetch(
-        `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`,
-        {
-          method: "POST",
-          body: data,
-        },
-      );
-      const json = await resp.json();
-      return json.secure_url;
-    } catch (err) {
-      console.error("Cloudinary upload error:", err);
-      return null;
-    }
-  };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
 
@@ -161,7 +123,7 @@ export default function AddBlogModal({ isOpen, onClose, post = null }) {
     try {
       let imageUrl = imagePreview;
       if (imageFile) {
-        imageUrl = await uploadToCloudinary(imageFile);
+        imageUrl = await uploadImageToCloudinary(imageFile);
       }
 
       const postData = {
@@ -181,19 +143,10 @@ export default function AddBlogModal({ isOpen, onClose, post = null }) {
       };
 
       if (isEditMode) {
-        const postRef = doc(db, "blogs", post.id);
-        await updateDoc(postRef, {
-          ...postData,
-          updatedAt: serverTimestamp(),
-        });
+        await updateBlog(post.id, postData);
         alert("Blog post updated successfully!");
       } else {
-        const docRef = doc(collection(db, "blogs"));
-        await setDoc(docRef, {
-          ...postData,
-          id: docRef.id,
-          createdAt: serverTimestamp(),
-        });
+        await addBlog(postData);
         alert("Blog post created successfully!");
       }
 
