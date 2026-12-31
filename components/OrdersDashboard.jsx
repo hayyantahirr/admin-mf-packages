@@ -4,8 +4,9 @@ import { useState, useEffect } from "react";
 import {
   subscribeToOrders,
   updateOrderStatus,
-  deleteOrder,
+  deleteRejectedOrders,
 } from "@/api/orders";
+import { getCurrentUserIdToken } from "@/api/auth";
 import {
   ShoppingBag,
   User,
@@ -18,11 +19,17 @@ import {
   Check,
   X,
   CreditCard,
+  Trash2,
+  CheckCircle2,
+  AlertTriangle,
 } from "lucide-react";
 
 export default function OrdersDashboard() {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [isDeletingRejected, setIsDeletingRejected] = useState(false);
+  const [emailNotice, setEmailNotice] = useState(null);
 
   useEffect(() => {
     const unsubscribe = subscribeToOrders((orderList) => {
@@ -44,23 +51,134 @@ export default function OrdersDashboard() {
     });
   };
 
-  const handleAccept = async (orderId) => {
+  const sendOrderAcceptedEmailNonBlocking = (order) => {
+    const recipientEmail = order.customerDetails?.email?.trim();
+    if (!recipientEmail) {
+      setEmailNotice({
+        type: "warning",
+        message: `Order ${order.orderId || order.id.slice(0, 12).toUpperCase()} accepted, but no customer email address is on file.`,
+      });
+      return;
+    }
+
+    // Fire-and-forget async email dispatch so email errors never block or revert Firestore acceptance
+    (async () => {
+      try {
+        const token = await getCurrentUserIdToken();
+        if (!token) {
+          setEmailNotice({
+            type: "warning",
+            message:
+              "Order accepted in database, but confirmation email skipped (session token unavailable).",
+          });
+          return;
+        }
+
+        const res = await fetch("/api/emails/order-accepted", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            firestoreDocId: order.id,
+            orderId: order.orderId || order.id.slice(0, 12).toUpperCase(),
+            customerDetails: order.customerDetails,
+            items: order.items,
+            paymentMethod: order.paymentMethod,
+            currencyUsed: order.currencyUsed,
+            totalAmountConverted: order.totalAmountConverted,
+            totalAmountPKR: order.totalAmountPKR,
+            shippingFeeConverted: order.shippingFeeConverted,
+          }),
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.ok) {
+          setEmailNotice({
+            type: "success",
+            message: `Order accepted and confirmation email sent to ${recipientEmail}.`,
+          });
+        } else {
+          console.error("[OrdersDashboard] Order accepted email failed:", data.error);
+          setEmailNotice({
+            type: "warning",
+            message: `Order accepted in database, but confirmation email could not be sent (${data.error || "email error"}).`,
+          });
+        }
+      } catch (emailErr) {
+        console.error("[OrdersDashboard] Order accepted email network error:", emailErr);
+        setEmailNotice({
+          type: "warning",
+          message:
+            "Order accepted in database, but the confirmation email request failed.",
+        });
+      }
+    })();
+  };
+
+  const handleAccept = async (order) => {
+    setEmailNotice(null);
     try {
-      await updateOrderStatus(orderId, "accepted");
+      await updateOrderStatus(order.id, "accepted");
     } catch (error) {
       console.error("Error accepting order:", error);
       alert("Failed to accept order.");
+      return;
     }
+
+    // Trigger customer confirmation email non-blockingly after Firestore status update succeeds
+    sendOrderAcceptedEmailNonBlocking(order);
   };
 
   const handleReject = async (orderId) => {
-    if (window.confirm("Are you sure you want to reject and PERMANENTLY delete this order?")) {
-      try {
-        await deleteOrder(orderId);
-      } catch (error) {
-        console.error("Error rejecting order:", error);
-        alert("Failed to reject order.");
+    try {
+      await updateOrderStatus(orderId, "rejected");
+    } catch (error) {
+      console.error("Error rejecting order:", error);
+      alert("Failed to reject order.");
+    }
+  };
+
+  const rejectedOrdersCount = orders.filter(
+    (order) => order.status?.toLowerCase() === "rejected",
+  ).length;
+
+  const acceptedOrdersCount = orders.filter(
+    (order) => order.status?.toLowerCase() === "accepted",
+  ).length;
+
+  const pendingOrdersCount = orders.filter((order) => {
+    const status = order.status?.toLowerCase();
+    return !status || status === "pending";
+  }).length;
+
+  const filteredOrders = orders.filter((order) => {
+    const status = order.status?.toLowerCase() || "pending";
+    if (statusFilter === "all") return true;
+    return status === statusFilter;
+  });
+
+  const handleDeleteAllRejected = async () => {
+    if (rejectedOrdersCount === 0 || isDeletingRejected) return;
+
+    const confirmed = window.confirm(
+      `Are you sure you want to permanently remove all ${rejectedOrdersCount} rejected order${rejectedOrdersCount === 1 ? "" : "s"} from the database? This action cannot be undone.`,
+    );
+
+    if (!confirmed) return;
+
+    setIsDeletingRejected(true);
+    try {
+      await deleteRejectedOrders();
+      if (statusFilter === "rejected") {
+        setStatusFilter("all");
       }
+    } catch (error) {
+      console.error("Error deleting rejected orders:", error);
+      alert("Failed to remove rejected orders. Please try again.");
+    } finally {
+      setIsDeletingRejected(false);
     }
   };
 
@@ -101,27 +219,112 @@ export default function OrdersDashboard() {
             Monitor and process incoming orders in realtime.
           </p>
         </div>
-        <div className="flex items-center gap-3 rounded-2xl bg-[#0b3a4c] px-6 py-3 text-white shadow-xl">
-          <ShoppingBag className="text-[#fa1a00]" size={24} />
-          <div className="flex flex-col">
-            <span className="text-[10px] font-bold uppercase tracking-widest text-white/60">
-              Active Orders
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            onClick={handleDeleteAllRejected}
+            disabled={rejectedOrdersCount === 0 || isDeletingRejected}
+            className="flex items-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-5 py-3.5 text-xs font-black uppercase tracking-widest text-red-600 transition-all hover:bg-red-600 hover:text-white active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-red-50 disabled:hover:text-red-600"
+          >
+            <Trash2 size={16} />
+            <span>
+              {isDeletingRejected
+                ? "Removing..."
+                : `Remove Rejected (${rejectedOrdersCount})`}
             </span>
-            <span className="text-2xl font-black">{orders.length}</span>
+          </button>
+          <div className="flex items-center gap-3 rounded-2xl bg-[#0b3a4c] px-6 py-3 text-white shadow-xl">
+            <ShoppingBag className="text-[#fa1a00]" size={24} />
+            <div className="flex flex-col">
+              <span className="text-[10px] font-bold uppercase tracking-widest text-white/60">
+                Total Orders
+              </span>
+              <span className="text-2xl font-black">{orders.length}</span>
+            </div>
           </div>
         </div>
       </div>
 
+      {/* Status Filter Tabs */}
+      {emailNotice && (
+        <div
+          className={`flex items-center justify-between gap-3 rounded-2xl border px-5 py-3.5 text-sm font-semibold ${
+            emailNotice.type === "success"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              : "border-amber-200 bg-amber-50 text-amber-900"
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            {emailNotice.type === "success" ? (
+              <CheckCircle2 size={18} className="shrink-0 text-emerald-600" />
+            ) : (
+              <AlertTriangle size={18} className="shrink-0 text-amber-600" />
+            )}
+            <span>{emailNotice.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setEmailNotice(null)}
+            className="rounded-lg p-1 opacity-60 transition-opacity hover:opacity-100"
+            aria-label="Dismiss notification"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        {[
+          { id: "all", label: "All", count: orders.length },
+          { id: "pending", label: "Pending", count: pendingOrdersCount },
+          { id: "accepted", label: "Accepted", count: acceptedOrdersCount },
+          { id: "rejected", label: "Rejected", count: rejectedOrdersCount },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => setStatusFilter(tab.id)}
+            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-widest transition-all ${
+              statusFilter === tab.id
+                ? "bg-[#0b3a4c] text-white shadow-md"
+                : "border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+            }`}
+          >
+            <span>{tab.label}</span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] ${
+                statusFilter === tab.id
+                  ? "bg-white/15 text-white"
+                  : "bg-slate-100 text-slate-600"
+              }`}
+            >
+              {tab.count}
+            </span>
+          </button>
+        ))}
+      </div>
+
       {/* Orders Grid */}
+      {filteredOrders.length === 0 ? (
+        <div className="flex h-64 flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-slate-200 bg-white p-10 text-center text-slate-400 shadow-sm">
+          <ShoppingBag size={44} className="text-slate-200" />
+          <p className="text-base font-bold text-slate-700">
+            No {statusFilter} orders found
+          </p>
+        </div>
+      ) : (
       <div className="grid grid-cols-1 gap-6">
-        {orders.map((order) => (
+        {filteredOrders.map((order) => {
+          const normalizedStatus = order.status?.toLowerCase() || "pending";
+          const isAccepted = normalizedStatus === "accepted";
+          const isRejected = normalizedStatus === "rejected";
+
+          return (
           <div
             key={order.id}
             className="group relative overflow-hidden rounded-4xl border border-white/10 bg-[#0b3a4c] shadow-2xl transition-all hover:border-[#fa1a00]/30"
           >
             {/* Status Bar */}
-            <div className="flex items-center justify-between border-b border-white/5 bg-black/20 px-8 py-4">
-              <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/5 bg-black/20 px-8 py-4">
+              <div className="flex flex-wrap items-center gap-4">
                 <span className="font-mono text-xs font-bold text-white/40 uppercase tracking-widest">
                   Order ID: {order.id.slice(0, 12).toUpperCase()}
                 </span>
@@ -129,14 +332,34 @@ export default function OrdersDashboard() {
                   <Clock size={12} />
                   {formatDate(order.createdAt)}
                 </div>
+                <span
+                  className={`rounded-full px-3 py-1 text-[10px] font-black uppercase tracking-widest border ${
+                    isAccepted
+                      ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                      : isRejected
+                        ? "bg-red-500/15 text-red-400 border-red-500/30"
+                        : "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                  }`}
+                >
+                  {isAccepted ? "Accepted" : isRejected ? "Rejected" : "Pending"}
+                </span>
               </div>
               <div className="flex gap-2">
                 <button
+                  onClick={() => handleAccept(order)}
+                  disabled={isAccepted}
+                  className="flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-[10px] font-black text-white uppercase tracking-widest transition-all hover:bg-emerald-600 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Check size={14} />
+                  {isAccepted ? "Accepted" : "Accept"}
+                </button>
+                <button
                   onClick={() => handleReject(order.id)}
-                  className="flex items-center gap-2 rounded-xl bg-red-500 px-4 py-2 text-[10px] font-black text-white uppercase tracking-widest transition-all hover:bg-red-600 active:scale-95"
+                  disabled={isRejected}
+                  className="flex items-center gap-2 rounded-xl bg-red-500 px-4 py-2 text-[10px] font-black text-white uppercase tracking-widest transition-all hover:bg-red-600 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <X size={14} />
-                  Reject
+                  {isRejected ? "Rejected" : "Reject"}
                 </button>
               </div>
             </div>
@@ -331,8 +554,10 @@ export default function OrdersDashboard() {
               </div>
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
+      )}
     </div>
   );
 }

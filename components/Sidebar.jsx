@@ -1,4 +1,4 @@
-import { LayoutDashboard, Package, Mail, X, FileText, ShoppingBag, LogOut } from "lucide-react";
+import { LayoutDashboard, Package, Mail, X, FileText, ShoppingBag, LogOut, Megaphone, BarChart3 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { subscribeToPendingOrdersCount } from "@/api/orders";
 import { subscribeToUnseenInquiriesCount } from "@/api/inquiries";
@@ -44,6 +44,11 @@ export default function Sidebar({
   const navItems = [
     { label: "Overview", icon: <LayoutDashboard size={20} />, id: "overview" },
     {
+      label: "Analytics Reports",
+      icon: <BarChart3 size={20} />,
+      id: "analytics",
+    },
+    {
       label: "Product Management",
       icon: <Package size={20} />,
       id: "products",
@@ -53,6 +58,11 @@ export default function Sidebar({
       icon: <ShoppingBag size={20} />,
       id: "orders",
       badge: pendingOrders,
+    },
+    {
+      label: "Announcements",
+      icon: <Megaphone size={20} />,
+      id: "announcements",
     },
     { label: "Blogs", icon: <FileText size={20} />, id: "blogs" },
     {

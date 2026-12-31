@@ -10,6 +10,7 @@ import {
   where,
   updateDoc,
   deleteDoc,
+  writeBatch,
 } from "firebase/firestore";
 
 const COLLECTION_NAME = "orders";
@@ -118,4 +119,44 @@ export async function updateOrderStatus(orderId, status) {
  */
 export async function deleteOrder(orderId) {
   await deleteDoc(doc(db, COLLECTION_NAME, orderId));
+}
+
+/**
+ * Subscribe to real-time updates for accepted orders only (ordered by createdAt descending).
+ * Filters client-side from subscribeToOrders to avoid requiring a composite Firestore index.
+ * Returns an unsubscribe function.
+ */
+export function subscribeToAcceptedOrders(callback, onError) {
+  return subscribeToOrders((orders) => {
+    const acceptedOrders = orders.filter(
+      (order) => order.status?.toLowerCase() === "accepted",
+    );
+    callback(acceptedOrders);
+  }, onError);
+}
+
+/**
+ * Permanently delete all orders with status "rejected" from Firestore in batches.
+ * Returns the number of deleted orders.
+ */
+export async function deleteRejectedOrders() {
+  const q = query(ordersCollection(), where("status", "==", "rejected"));
+  const snapshot = await getDocs(q);
+
+  if (snapshot.empty) {
+    return 0;
+  }
+
+  const BATCH_LIMIT = 500;
+  const docs = snapshot.docs;
+
+  for (let i = 0; i < docs.length; i += BATCH_LIMIT) {
+    const batch = writeBatch(db);
+    docs.slice(i, i + BATCH_LIMIT).forEach((docSnap) => {
+      batch.delete(docSnap.ref);
+    });
+    await batch.commit();
+  }
+
+  return docs.length;
 }
