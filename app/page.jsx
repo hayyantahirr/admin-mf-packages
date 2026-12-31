@@ -8,6 +8,7 @@ import Blogs from "@/components/Blogs";
 import Sidebar from "@/components/Sidebar";
 import OrdersDashboard from "@/components/OrdersDashboard";
 import Announcements from "@/components/Announcements";
+import AnalyticsReports from "@/components/AnalyticsReports";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import NotificationManager from "@/components/NotificationManager";
 import { useState } from "react";
@@ -31,6 +32,7 @@ export default function Home() {
           <main className="flex-1 overflow-y-auto p-4 md:p-8">
             <div className="mx-auto max-w-7xl">
               {activeTab === "overview" && <Overview onNavigate={setActiveTab} />}
+              {activeTab === "analytics" && <AnalyticsReports />}
               {activeTab === "products" && <ProductManagement />}
               {activeTab === "blogs" && <Blogs />}
               {activeTab === "orders" && <OrdersDashboard />}

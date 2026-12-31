@@ -6,6 +6,7 @@ import {
   updateOrderStatus,
   deleteRejectedOrders,
 } from "@/api/orders";
+import { getCurrentUserIdToken } from "@/api/auth";
 import {
   ShoppingBag,
   User,
@@ -19,6 +20,8 @@ import {
   X,
   CreditCard,
   Trash2,
+  CheckCircle2,
+  AlertTriangle,
 } from "lucide-react";
 
 export default function OrdersDashboard() {
@@ -26,6 +29,7 @@ export default function OrdersDashboard() {
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("all");
   const [isDeletingRejected, setIsDeletingRejected] = useState(false);
+  const [emailNotice, setEmailNotice] = useState(null);
 
   useEffect(() => {
     const unsubscribe = subscribeToOrders((orderList) => {
@@ -47,13 +51,84 @@ export default function OrdersDashboard() {
     });
   };
 
-  const handleAccept = async (orderId) => {
+  const sendOrderAcceptedEmailNonBlocking = (order) => {
+    const recipientEmail = order.customerDetails?.email?.trim();
+    if (!recipientEmail) {
+      setEmailNotice({
+        type: "warning",
+        message: `Order ${order.orderId || order.id.slice(0, 12).toUpperCase()} accepted, but no customer email address is on file.`,
+      });
+      return;
+    }
+
+    // Fire-and-forget async email dispatch so email errors never block or revert Firestore acceptance
+    (async () => {
+      try {
+        const token = await getCurrentUserIdToken();
+        if (!token) {
+          setEmailNotice({
+            type: "warning",
+            message:
+              "Order accepted in database, but confirmation email skipped (session token unavailable).",
+          });
+          return;
+        }
+
+        const res = await fetch("/api/emails/order-accepted", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            firestoreDocId: order.id,
+            orderId: order.orderId || order.id.slice(0, 12).toUpperCase(),
+            customerDetails: order.customerDetails,
+            items: order.items,
+            paymentMethod: order.paymentMethod,
+            currencyUsed: order.currencyUsed,
+            totalAmountConverted: order.totalAmountConverted,
+            totalAmountPKR: order.totalAmountPKR,
+            shippingFeeConverted: order.shippingFeeConverted,
+          }),
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.ok) {
+          setEmailNotice({
+            type: "success",
+            message: `Order accepted and confirmation email sent to ${recipientEmail}.`,
+          });
+        } else {
+          console.error("[OrdersDashboard] Order accepted email failed:", data.error);
+          setEmailNotice({
+            type: "warning",
+            message: `Order accepted in database, but confirmation email could not be sent (${data.error || "email error"}).`,
+          });
+        }
+      } catch (emailErr) {
+        console.error("[OrdersDashboard] Order accepted email network error:", emailErr);
+        setEmailNotice({
+          type: "warning",
+          message:
+            "Order accepted in database, but the confirmation email request failed.",
+        });
+      }
+    })();
+  };
+
+  const handleAccept = async (order) => {
+    setEmailNotice(null);
     try {
-      await updateOrderStatus(orderId, "accepted");
+      await updateOrderStatus(order.id, "accepted");
     } catch (error) {
       console.error("Error accepting order:", error);
       alert("Failed to accept order.");
+      return;
     }
+
+    // Trigger customer confirmation email non-blockingly after Firestore status update succeeds
+    sendOrderAcceptedEmailNonBlocking(order);
   };
 
   const handleReject = async (orderId) => {
@@ -170,6 +245,33 @@ export default function OrdersDashboard() {
       </div>
 
       {/* Status Filter Tabs */}
+      {emailNotice && (
+        <div
+          className={`flex items-center justify-between gap-3 rounded-2xl border px-5 py-3.5 text-sm font-semibold ${
+            emailNotice.type === "success"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              : "border-amber-200 bg-amber-50 text-amber-900"
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            {emailNotice.type === "success" ? (
+              <CheckCircle2 size={18} className="shrink-0 text-emerald-600" />
+            ) : (
+              <AlertTriangle size={18} className="shrink-0 text-amber-600" />
+            )}
+            <span>{emailNotice.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setEmailNotice(null)}
+            className="rounded-lg p-1 opacity-60 transition-opacity hover:opacity-100"
+            aria-label="Dismiss notification"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-2">
         {[
           { id: "all", label: "All", count: orders.length },
@@ -244,7 +346,7 @@ export default function OrdersDashboard() {
               </div>
               <div className="flex gap-2">
                 <button
-                  onClick={() => handleAccept(order.id)}
+                  onClick={() => handleAccept(order)}
                   disabled={isAccepted}
                   className="flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-[10px] font-black text-white uppercase tracking-widest transition-all hover:bg-emerald-600 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
                 >

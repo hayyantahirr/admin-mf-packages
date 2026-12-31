@@ -35,3 +35,13 @@ export async function loginWithEmail(email, password) {
 export async function logoutUser() {
   return signOut(auth);
 }
+
+/**
+ * Retrieves the current authenticated Firebase user's ID token
+ * for authenticating server-side admin API route requests.
+ */
+export async function getCurrentUserIdToken(forceRefresh = false) {
+  const currentUser = auth.currentUser;
+  if (!currentUser) return null;
+  return currentUser.getIdToken(forceRefresh);
+}
