@@ -7,6 +7,7 @@ import ProductManagement from "@/components/ProductManagement";
 import Blogs from "@/components/Blogs";
 import Sidebar from "@/components/Sidebar";
 import OrdersDashboard from "@/components/OrdersDashboard";
+import Announcements from "@/components/Announcements";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import NotificationManager from "@/components/NotificationManager";
 import { useState } from "react";
@@ -33,6 +34,7 @@ export default function Home() {
               {activeTab === "products" && <ProductManagement />}
               {activeTab === "blogs" && <Blogs />}
               {activeTab === "orders" && <OrdersDashboard />}
+              {activeTab === "announcements" && <Announcements />}
               {activeTab === "inquiries" && <Inquiries />}
             </div>
           </main>

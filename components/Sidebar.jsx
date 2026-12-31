@@ -1,4 +1,4 @@
-import { LayoutDashboard, Package, Mail, X, FileText, ShoppingBag, LogOut } from "lucide-react";
+import { LayoutDashboard, Package, Mail, X, FileText, ShoppingBag, LogOut, Megaphone } from "lucide-react";
 import { useState, useEffect } from "react";
 import { subscribeToPendingOrdersCount } from "@/api/orders";
 import { subscribeToUnseenInquiriesCount } from "@/api/inquiries";
@@ -53,6 +53,11 @@ export default function Sidebar({
       icon: <ShoppingBag size={20} />,
       id: "orders",
       badge: pendingOrders,
+    },
+    {
+      label: "Announcements",
+      icon: <Megaphone size={20} />,
+      id: "announcements",
     },
     { label: "Blogs", icon: <FileText size={20} />, id: "blogs" },
     {
