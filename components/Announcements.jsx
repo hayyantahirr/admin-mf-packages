@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo } from "react";
 import { subscribeToAcceptedOrders } from "@/api/orders";
+import { getCurrentUserIdToken } from "@/api/auth";
 import {
   Megaphone,
   Mail,
@@ -13,6 +14,8 @@ import {
   Info,
   X,
   Check,
+  CheckCircle2,
+  AlertTriangle,
 } from "lucide-react";
 
 export default function Announcements() {
@@ -22,6 +25,7 @@ export default function Announcements() {
   const [selectedEmails, setSelectedEmails] = useState([]);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
+  const [sending, setSending] = useState(false);
   const [statusNotice, setStatusNotice] = useState(null);
 
   useEffect(() => {
@@ -127,36 +131,98 @@ export default function Announcements() {
     setSelectedEmails([]);
   };
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
-
-    if (validSelectedEmails.length === 0) {
-      setStatusNotice({
-        type: "warning",
-        message: "Please select at least one recipient before composing an announcement.",
-      });
-      return;
-    }
-
-    if (!subject.trim() || !body.trim()) {
-      setStatusNotice({
-        type: "warning",
-        message: "Please fill in both the subject and body fields.",
-      });
-      return;
-    }
-
-    // No email sending functionality applied yet
-    setStatusNotice({
-      type: "info",
-      message: `Announcement prepared for ${validSelectedEmails.length} recipient${validSelectedEmails.length === 1 ? "" : "s"}. Email delivery is not enabled yet.`,
-    });
-  };
-
   const selectedRecipientObjects = useMemo(() => {
     const selectedSet = new Set(validSelectedEmails);
     return recipients.filter((r) => selectedSet.has(r.key));
   }, [recipients, validSelectedEmails]);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (sending) return;
+
+    if (selectedRecipientObjects.length === 0) {
+      setStatusNotice({
+        type: "warning",
+        message: "Please select at least one recipient before sending an announcement.",
+      });
+      return;
+    }
+
+    if (subject.trim().length < 3 || body.trim().length < 5) {
+      setStatusNotice({
+        type: "warning",
+        message: "Please enter a subject (at least 3 characters) and message body (at least 5 characters).",
+      });
+      return;
+    }
+
+    const count = selectedRecipientObjects.length;
+    const confirmed = window.confirm(
+      `Send "${subject.trim()}" to ${count} selected customer${count === 1 ? "" : "s"}? Each customer will receive an individual email.`,
+    );
+    if (!confirmed) return;
+
+    setSending(true);
+    setStatusNotice(null);
+
+    try {
+      const token = await getCurrentUserIdToken();
+      if (!token) {
+        throw new Error("Admin session not ready. Please sign in again.");
+      }
+
+      const announcementId = `ann-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+      const res = await fetch("/api/emails/announcement", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          announcementId,
+          subject: subject.trim(),
+          body: body.trim(),
+          recipients: selectedRecipientObjects.map((r) => ({
+            email: r.email,
+            fullName: r.fullName,
+          })),
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        throw new Error(
+          data.error ||
+            (Array.isArray(data.errors) && data.errors[0]) ||
+            `Failed to send announcement (${res.status}).`,
+        );
+      }
+
+      if (data.partial) {
+        setStatusNotice({
+          type: "warning",
+          message: `Partially sent: ${data.sentCount} of ${data.totalRequested} announcement email(s) delivered. ${data.failedCount} failed.`,
+        });
+      } else {
+        setStatusNotice({
+          type: "success",
+          message: `Announcement sent successfully to ${data.sentCount} customer${data.sentCount === 1 ? "" : "s"}!`,
+        });
+        setSubject("");
+        setBody("");
+      }
+    } catch (err) {
+      console.error("[Announcements] Error sending announcement:", err);
+      setStatusNotice({
+        type: "error",
+        message: err?.message || "Unable to send announcement emails. Please try again.",
+      });
+    } finally {
+      setSending(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -429,28 +495,41 @@ export default function Announcements() {
             {statusNotice && (
               <div
                 className={`flex items-start gap-3 rounded-2xl border px-4 py-3 text-xs font-semibold ${
-                  statusNotice.type === "warning"
-                    ? "border-amber-400/30 bg-amber-400/10 text-amber-200"
-                    : "border-sky-400/30 bg-sky-400/10 text-sky-100"
+                  statusNotice.type === "success"
+                    ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-200"
+                    : statusNotice.type === "error"
+                      ? "border-red-400/30 bg-red-500/15 text-red-200"
+                      : statusNotice.type === "warning"
+                        ? "border-amber-400/30 bg-amber-400/10 text-amber-200"
+                        : "border-sky-400/30 bg-sky-400/10 text-sky-100"
                 }`}
               >
-                <Info size={16} className="mt-0.5 shrink-0" />
+                {statusNotice.type === "success" ? (
+                  <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-emerald-400" />
+                ) : statusNotice.type === "error" || statusNotice.type === "warning" ? (
+                  <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+                ) : (
+                  <Info size={16} className="mt-0.5 shrink-0" />
+                )}
                 <span>{statusNotice.message}</span>
               </div>
             )}
 
             {/* Submit Row */}
             <div className="flex flex-col justify-between gap-4 border-t border-white/10 pt-6 sm:flex-row sm:items-center">
-              <p className="flex items-center gap-2 text-xs font-medium text-white/50">
-                <Info size={14} className="text-[#fa1a00]" />
-                Email sending is not connected yet (UI preview only).
+              <p className="flex items-center gap-2 text-xs font-medium text-white/60">
+                <Info size={14} className="shrink-0 text-[#fa1a00]" />
+                Sent individually via Resend (recipient emails stay private; Reply-To: mfpackages0@gmail.com).
               </p>
               <button
                 type="submit"
-                className="flex items-center justify-center gap-2 rounded-2xl bg-[#fa1a00] px-6 py-3.5 text-xs font-black uppercase tracking-widest text-white shadow-lg shadow-red-500/20 transition-all hover:bg-[#e01700] active:scale-95"
+                disabled={sending || selectedRecipientObjects.length === 0}
+                className="flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-[#fa1a00] px-6 py-3.5 text-xs font-black uppercase tracking-widest text-white shadow-lg shadow-red-500/20 transition-all hover:bg-[#e01700] active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Send size={15} />
-                Send Announcement
+                {sending
+                  ? `Sending to ${selectedRecipientObjects.length}...`
+                  : "Send Announcement"}
               </button>
             </div>
           </form>
